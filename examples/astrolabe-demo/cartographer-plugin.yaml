@@ -1,0 +1,19 @@
+schema: 2
+name: astrolabe-demo
+version: 0.1.0
+display_name: Astrolabe demo
+description: Example consumer of astrolabe. Summarizes a concept of the KB with a local model, calling astrolabe's generate export instead of reaching the endpoint itself.
+cartographer: ">=0.32.0"
+depends:
+  astrolabe: ">=0.2.0 <1.0.0"
+components:
+  server:
+    sdk: {scripts: 1}
+    # No net and no env: the model is reached through astrolabe, which runs
+    # with its own permissions and its own pin.
+    permissions: {kb: read}
+settings:
+  max_chars:
+    type: int
+    default: 12000
+    description: Characters of the concept body sent to the model at most.

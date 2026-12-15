@@ -1,0 +1,58 @@
+schema: 2
+name: astrolabe
+version: 0.3.0
+display_name: Astrolabe
+description: Serves LLM models (an Ollama endpoint, and optionally an OpenAI Responses endpoint) to other server plugins, as exports, and to agents, as read-only tools. The operator chooses the endpoints.
+cartographer: ">=0.32.0"
+components:
+  server:
+    sdk: {scripts: 1}
+    permissions:
+      # ollama.internal is a conventional name, not a real host: the operator
+      # maps it (DNS or /etc/hosts) to the machine that runs Ollama. A private
+      # address is reachable only through this exact name, because the server
+      # grants private hosts per manifest name (net_private).
+      # openai.internal is the same kind of conventional name, for an OpenAI
+      # Responses API endpoint (for example a local adapter).
+      net: [ollama.internal, openai.internal]
+      net_private: [ollama.internal, openai.internal]
+      # Any other endpoint (a public one, over https) is listed by the operator
+      # under plugins.astrolabe.allow_hosts.
+      operator_hosts: true
+      # Optional: the whole Authorization header value ("Bearer <token>" or
+      # "Basic <base64>") for an endpoint behind a proxy that asks for one.
+      # The second name is the same, for the responses endpoint.
+      env: [ASTROLABE_AUTHORIZATION, ASTROLABE_RESPONSES_AUTHORIZATION]
+settings:
+  base_url:
+    type: string
+    default: "http://ollama.internal:11434"
+    description: Base URL of the Ollama API, scheme and port included, without the /api suffix.
+  models:
+    type: string
+    default: ""
+    description: Comma-separated list of the models astrolabe offers (e.g. "qwen3:8b,llama3.2:latest"). Calls naming another model are refused. Empty offers every model of the endpoint.
+  default_model:
+    type: string
+    default: ""
+    description: Model used by generate and chat when the caller names none. Empty means the first entry of models, else every call must name one.
+  embed_model:
+    type: string
+    default: ""
+    description: Model used by embed when the caller names none. Empty means every call must name one.
+  responses_base_url:
+    type: string
+    default: "http://openai.internal/v1"
+    description: Base URL of an OpenAI Responses API endpoint, up to /v1 (astrolabe posts to /responses). Used only for the models listed in responses_models.
+  responses_models:
+    type: string
+    default: ""
+    description: Comma-separated models served by the responses endpoint (e.g. "gpt-5.5,gpt-5.4-mini"). Empty disables that endpoint.
+  responses_instructions:
+    type: string
+    default: "You are a helpful assistant."
+    description: Instructions sent to the responses endpoint when the caller gives no system prompt (some endpoints require them).
+  request_timeout:
+    type: int
+    default: 120
+    description: Seconds one request to the endpoint may take (1 to 3600). The pin's call_timeout still bounds the whole call.
