@@ -1,7 +1,8 @@
 # Astrolabe
 
-A Cartographer server plugin that serves LLM models from two kinds of endpoint, an **Ollama** API and, optionally,
-an **OpenAI Responses** API (for example a local adapter in front of a subscription's Codex models):
+A Cartographer server plugin that serves LLM models from an **Ollama** API and, optionally, an **OpenAI Responses** API
+(for example a local adapter in front of a subscription's Codex models), the **Claude** Messages API and an **OpenAI
+chat completions** API (for example Gemini's):
 
 - to **other server plugins**, as exports they reach with `plugins.call("astrolabe", <export>, {...})`;
 - to **agents**, as read-only MCP tools served by Meridian on the KBs the operator lists.
@@ -20,24 +21,30 @@ It needs Cartographer **0.32.0** or later (server scripts, exports). It reads no
 Arguments (JSON, validated against each export's schema):
 
 - `generate`: `prompt` (required), `model`, `system`, `format` (`"json"` or a JSON schema), `options` (Ollama options such
-  as `temperature`, `num_ctx`, `num_predict`, `seed`), `keep_alive`, `think`.
+  as `temperature`, `num_ctx`, `num_predict`, `seed`), `keep_alive`, `think`, `max_output_tokens`, `timeout`.
 - `chat`: `messages` (required, `[{role: system|user|assistant, content}]`), `model`, `system`, `format`, `options`,
-  `keep_alive`, `think`.
+  `keep_alive`, `think`, `max_output_tokens`, `timeout`.
+
+`max_output_tokens` caps what the model writes, reasoning included, on every backend; on Ollama it replaces
+`options.num_predict`. A cut answer has `done_reason` `length` (`max_output_tokens` on the responses backend).
+`timeout` is the seconds this one request may take, instead of `request_timeout`.
 
 `think` matters on reasoning models (Qwen 3, GPT-OSS, ...): `false` answers directly, `true` or `low`/`medium`/`high`
 reasons first. Left out, the model's own default applies, and a reasoning model can spend all of `num_predict` on
 reasoning and return an empty answer. The reasoning comes back in `thinking`, apart from the answer.
 - `embed`: `input` (required, list of strings), `model`, `keep_alive`.
-- `models`: none.
+- `models`: `backend`, to list one backend only.
 
 Results:
 
 - `generate` → `{model, response, thinking, done_reason, usage: {prompt_tokens, output_tokens, total_ms}}`
 - `chat` → `{model, message: {role, content}, thinking, done_reason, usage}`
 - `embed` → `{model, embeddings, dimensions}`
-- `models` → `{models: [{name, available, default_for, size_bytes, modified_at, family, parameter_size, quantization}],
+- `models` → `{models: [{name, backend, destination, available, default_for, size_bytes, modified_at, family, parameter_size, quantization}],
   restricted}`: with the `models` setting, the offered models in its order (`available: false` for one the endpoint
   does not have); without it, every model of the endpoint. `default_for` names the calls a model is the default of.
+  `destination` is `local` for the models in the `local_models` setting and `cloud` for any other: the operator declares
+  it, because a local address can belong to an adapter that forwards the text.
 
 An endpoint error (an unknown model, a refused request) is a call error whose message carries the endpoint's status
 and answer.
@@ -65,7 +72,7 @@ whole chain runs within the deadline of the call that started it, and astrolabe'
 it (the default is 30 s). [`examples/astrolabe-demo`](examples/astrolabe-demo) is a complete consumer: a
 tool that summarizes a concept of the KB.
 
-## Two backends
+## Four backends
 
 - **ollama**: `generate`, `chat`, `embed` and the model list, from `base_url`. The `models` setting restricts what is
   offered; empty offers every model of the endpoint.
@@ -76,7 +83,20 @@ tool that summarizes a concept of the KB.
   becomes `text.format` (`json_object` or `json_schema`), and `options` and `keep_alive` are ignored. With no system
   prompt, `responses_instructions` is sent, because some endpoints require instructions.
 
-A call is routed by its model: a name in `responses_models` goes to the responses endpoint, any other to Ollama. Every
+- **anthropic**: `generate` and `chat` on the Claude Messages API, for the models in `anthropic_models` (Claude 4.6 or
+  later). `think: false` asks for `low` effort, because several models refuse to turn thinking off. A JSON schema
+  `format` becomes `output_config.format`, without the keywords the API refuses (`maxItems`, `minimum`, ...); `"json"` is
+  asked for in the system prompt. Without `max_output_tokens` the cap is 16000. A refusal is a call error; an answer that
+  breaks the schema comes back empty, with `done_reason` `schema_enforcement_failed`.
+- **completions**: `generate` and `chat` on an OpenAI chat completions API, for the models in `completions_models`.
+  `think: false` asks for `low` reasoning effort, `format` becomes `response_format`, `max_output_tokens` is sent as
+  `max_tokens`.
+
+`options` and `keep_alive` are ignored by every backend but Ollama, and `total_ms` is 0 on these last two, which do not
+report it.
+
+A call is routed by its model: a name in `responses_models`, `anthropic_models` or `completions_models` goes to that
+endpoint, any other to Ollama. Every
 result carries `backend`. The default model (`default_model`, else the first of `models`) can be either.
 
 ## Where the models live
@@ -123,6 +143,19 @@ Ollama listens on plain `http`: the pin must say `allow_insecure_http: true`.
          request_timeout: 170             # seconds, below call_timeout
    ```
 
+   For Claude and Gemini, add their public hosts and models to the same pin:
+
+   ```yaml
+       allow_hosts: [api.anthropic.com, generativelanguage.googleapis.com]
+       settings:
+         anthropic_models: "claude-sonnet-5-6,claude-haiku-5-5"
+         completions_models: "<a Gemini model>"
+         local_models: "qwen3:8b,llama3.2:latest"   # every other model is reported as cloud
+   ```
+
+   Their keys go in the server's environment: `ASTROLABE_ANTHROPIC_API_KEY` holds the bare key,
+   `ASTROLABE_COMPLETIONS_AUTHORIZATION` the whole header value (`Bearer <key>`).
+
 3. Optional: if an endpoint asks for credentials, put the whole header value in the server's environment:
    `ASTROLABE_AUTHORIZATION` for Ollama, `ASTROLABE_RESPONSES_AUTHORIZATION` for the responses endpoint
    (`Bearer <token>` or `Basic <base64>`). Never in a setting. A token that expires (an OAuth one) belongs in an adapter
@@ -139,17 +172,22 @@ Ollama listens on plain `http`: the pin must say `allow_insecure_http: true`.
 | `responses_base_url` | `http://openai.internal/v1` | Base URL of the Responses API, up to `/v1`. |
 | `responses_models` | `""` | Comma-separated models served by the responses endpoint; empty disables it. |
 | `responses_instructions` | `You are a helpful assistant.` | Instructions sent when the caller gives no system prompt. |
+| `anthropic_base_url` | `https://api.anthropic.com` | Base URL of the Claude API, without `/v1`. |
+| `anthropic_models` | `""` | Comma-separated Claude models; empty disables the backend. |
+| `completions_base_url` | `https://generativelanguage.googleapis.com/v1beta/openai` | Base URL of the chat completions API. |
+| `completions_models` | `""` | Comma-separated models it serves; empty disables the backend. |
+| `local_models` | `""` | Comma-separated models reported with `destination: local`; any other is `cloud`. |
 | `request_timeout` | `120` | Seconds one request may take (1 to 3600). The pin's `call_timeout` bounds the whole call. |
 
 ## Limits
 
 - No streaming: the answer comes back whole, so a generation must finish within `request_timeout` and `call_timeout`
-  (at most 5 minutes). Cap long answers with `options.num_predict`.
+  (at most 5 minutes). Cap long answers with `max_output_tokens`.
 - A result is at most 1 MiB, which bounds `embed` (hence the 32 inputs).
 - One plugin call runs at a time per server process: a long generation makes other plugin calls wait (`busy`).
-- Text only: no images, no tool calling, no OpenAI chat-completions API.
+- Text only: no images, no tool calling.
 - No error handling across backends: Starlark has no `try`, so with the Ollama endpoint down `models` fails unless it
-  is called with `backend: "responses"`.
+  is called with another `backend`.
 
 ## Testing
 

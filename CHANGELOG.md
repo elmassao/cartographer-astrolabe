@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0 (unreleased)
+
+- `generate` and `chat` take `max_output_tokens` and `timeout` for one request, on every backend.
+- `local_models` setting: `models` reports each model's `destination`, `local` for those listed and `cloud` for any
+  other.
+- Third backend: the Claude Messages API (`anthropic_base_url`, `anthropic_models`, `ASTROLABE_ANTHROPIC_API_KEY`).
+- Fourth backend: an OpenAI chat completions API, Gemini's by default (`completions_base_url`, `completions_models`,
+  `ASTROLABE_COMPLETIONS_AUTHORIZATION`).
+- `models` accepts the new backends in its `backend` filter.
+
 ## 0.3.0 (2026-12-14)
 
 - Second backend: an OpenAI Responses endpoint (`responses_base_url`, `responses_models`, `responses_instructions`).

@@ -1,8 +1,8 @@
 schema: 2
 name: astrolabe
-version: 0.3.0
+version: 0.4.0
 display_name: Astrolabe
-description: Serves LLM models (an Ollama endpoint, and optionally an OpenAI Responses endpoint) to other server plugins, as exports, and to agents, as read-only tools. The operator chooses the endpoints.
+description: Serves LLM models (an Ollama endpoint, and optionally OpenAI Responses, Claude and chat completions endpoints) to other server plugins, as exports, and to agents, as read-only tools. The operator chooses the endpoints.
 cartographer: ">=0.32.0"
 components:
   server:
@@ -22,7 +22,9 @@ components:
       # Optional: the whole Authorization header value ("Bearer <token>" or
       # "Basic <base64>") for an endpoint behind a proxy that asks for one.
       # The second name is the same, for the responses endpoint.
-      env: [ASTROLABE_AUTHORIZATION, ASTROLABE_RESPONSES_AUTHORIZATION]
+      # The third is the same, for the chat completions endpoint. The Claude API
+      # takes a bare key instead.
+      env: [ASTROLABE_AUTHORIZATION, ASTROLABE_RESPONSES_AUTHORIZATION, ASTROLABE_COMPLETIONS_AUTHORIZATION, ASTROLABE_ANTHROPIC_API_KEY]
 settings:
   base_url:
     type: string
@@ -52,6 +54,26 @@ settings:
     type: string
     default: "You are a helpful assistant."
     description: Instructions sent to the responses endpoint when the caller gives no system prompt (some endpoints require them).
+  anthropic_base_url:
+    type: string
+    default: "https://api.anthropic.com"
+    description: Base URL of the Claude API, without /v1. Its host goes under the pin's allow_hosts.
+  anthropic_models:
+    type: string
+    default: ""
+    description: Comma-separated Claude models, 4.6 or later (e.g. "claude-sonnet-5-6,claude-haiku-5-5"). Empty disables the Claude API.
+  completions_base_url:
+    type: string
+    default: "https://generativelanguage.googleapis.com/v1beta/openai"
+    description: Base URL of an OpenAI chat completions API (astrolabe posts to /chat/completions); the default is Gemini's. Its host goes under the pin's allow_hosts.
+  completions_models:
+    type: string
+    default: ""
+    description: Comma-separated models served by the chat completions endpoint. Empty disables it.
+  local_models:
+    type: string
+    default: ""
+    description: Comma-separated models whose text stays on the operator's network, whatever their backend. The models list reports them as local and any other as cloud.
   request_timeout:
     type: int
     default: 120
